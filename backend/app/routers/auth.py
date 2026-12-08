@@ -1,6 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.security import (
@@ -9,7 +9,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.database import get_db
+from app.database import Base, get_db
 from app.models.user import User
 from app.schemas.auth import (
     RegisterRequest,
@@ -98,3 +98,39 @@ def get_me(
     current_user: User = Depends(get_current_user),
 ):
     return current_user
+
+
+@router.delete(
+    "/me",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_me(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Deletes the logged-in user and every row that belongs to them.
+
+    Any table with a user_id column is cleared for this user, so new
+    tables (check-ins, periods, symptoms, profile, chats) are covered
+    without editing this function. Tables are cleared in reverse
+    dependency order so foreign keys never block the delete.
+    """
+    user_id = current_user.id
+    users_table = User.__table__
+
+    try:
+        for table in reversed(Base.metadata.sorted_tables):
+            if table is users_table or "user_id" not in table.c:
+                continue
+            db.execute(delete(table).where(table.c.user_id == user_id))
+
+        db.execute(delete(users_table).where(users_table.c.id == user_id))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not delete the account. Please try again.",
+        )
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
