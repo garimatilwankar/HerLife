@@ -10,6 +10,7 @@ from app.models.period import Period
 from app.models.profile import Profile
 from app.models.symptom import Symptom
 from app.models.user import User
+from datetime import date, timedelta
 
 
 router = APIRouter(
@@ -104,41 +105,33 @@ def calculate_cycle_insight(periods: list[Period]):
     }
 
 def analyze_symptoms(symptoms: list[Symptom]):
-    if not symptoms:
+    cutoff = date.today() - timedelta(days=30)
+    recent = [s for s in symptoms if s.recorded_on >= cutoff]
+
+    days_by_name: dict[str, set] = {}
+    for symptom in recent:
+        name = symptom.name.strip()
+        if name:
+            days_by_name.setdefault(name, set()).add(symptom.recorded_on)
+
+    if not days_by_name:
         return {
             "top_symptoms": [],
-            "message": "No symptoms recorded yet.",
+            "message": "No symptoms recorded in the last 30 days.",
         }
 
-    counts = {}
-
-    for symptom in symptoms:
-        name = symptom.name.strip()
-
-        if name:
-            counts[name] = counts.get(name, 0) + 1
-
-    sorted_symptoms = sorted(
-        counts.items(),
+    ranked = sorted(
+        ((name, len(days)) for name, days in days_by_name.items()),
         key=lambda item: item[1],
         reverse=True,
     )
 
-    top_symptoms = [
-        {
-            "name": name,
-            "count": count,
-        }
-        for name, count in sorted_symptoms[:5]
-    ]
-
     return {
-        "top_symptoms": top_symptoms,
-        "message": (
-            f"You have recorded {len(symptoms)} symptom entries."
-        ),
+        "top_symptoms": [
+            {"name": name, "count": count} for name, count in ranked[:5]
+        ],
+        "message": "Based on your last 30 days of check-ins.",
     }
-
 
 def analyze_mood(checkins: list[DailyCheckin]):
     if not checkins:

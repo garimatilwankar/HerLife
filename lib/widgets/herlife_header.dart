@@ -1,16 +1,16 @@
 // ignore_for_file: unintended_html_in_doc_comment
 
 import 'package:flutter/material.dart';
-import 'package:herlife/core/stages.dart';
 import 'package:herlife/screens/tabs/ask_tab.dart';
 import 'package:herlife/screens/tabs/ui.dart';
 import 'package:herlife/services/auth_service.dart';
-import 'package:herlife/services/profile_service.dart';
 import 'package:herlife/widgets/herlife_logo.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// The one header used by every tab, all on ONE line:
-/// [HL logo] [title ........] [stage chip] [Ask button]
+/// [HL logo] [title ..................] [Ask button]
+///
+/// The life stage is not shown here. It lives in Settings > Lifecycle Stage,
+/// so showing it again would be a duplicate.
 ///
 /// Home:   const HerLifeHeader()                      -> "Hi, Garima"
 /// Others: const HerLifeHeader(title: 'Track')        -> "Track"
@@ -24,7 +24,7 @@ class HerLifeHeader extends StatefulWidget {
 
   final bool showAsk;
 
-  /// Add 1 to this number to make every header reload the name and stage.
+  /// Add 1 to this number to make every header reload the name.
   static final ValueNotifier<int> reload = ValueNotifier<int>(0);
 
   const HerLifeHeader({
@@ -40,7 +40,9 @@ class HerLifeHeader extends StatefulWidget {
 
 class _HerLifeHeaderState extends State<HerLifeHeader> {
   String? _name;
-  String? _stage;
+
+  // Only the Home header greets by name, so only it needs to load one.
+  bool get _needsName => widget.title == null && widget.subtitle == null;
 
   @override
   void initState() {
@@ -56,18 +58,10 @@ class _HerLifeHeaderState extends State<HerLifeHeader> {
   }
 
   Future<void> _load() async {
+    if (!_needsName) return;
     final name = await AuthService.currentName();
-    final profile = await ProfileService.getProfile();
-    final prefs = await SharedPreferences.getInstance();
-    final stage = LifeStages.normalize(
-      profile?.lifecycleStage ?? prefs.getString('lifecycle_stage'),
-    );
-
     if (!mounted) return;
-    setState(() {
-      _name = name;
-      _stage = stage;
-    });
+    setState(() => _name = name);
   }
 
   void _openAsk() {
@@ -97,30 +91,6 @@ class _HerLifeHeaderState extends State<HerLifeHeader> {
             ),
           ),
         ),
-        if (_stage != null) ...[
-          const SizedBox(width: 8),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 112),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: kBlush,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                _stage!,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: kWine,
-                ),
-              ),
-            ),
-          ),
-        ],
         if (widget.showAsk) ...[
           const SizedBox(width: 8),
           Material(
