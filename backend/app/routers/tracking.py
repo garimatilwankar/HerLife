@@ -210,6 +210,8 @@ def create_or_update_checkin(
     else:
         checkin.mood = data.mood
         checkin.energy = data.energy
+        checkin.sleep_quality = data.sleep_quality
+        checkin.water_glasses = data.water_glasses
         checkin.notes = data.notes
 
     db.commit()
