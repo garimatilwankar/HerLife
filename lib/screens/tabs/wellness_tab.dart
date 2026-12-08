@@ -1,13 +1,47 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:herlife/core/stages.dart';
 import 'package:herlife/core/wellness_data.dart';
 import 'package:herlife/screens/tabs/ui.dart';
+import 'package:herlife/services/profile_service.dart';
 import 'package:herlife/widgets/herlife_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-class WellnessTab extends StatelessWidget {
+class WellnessTab extends StatefulWidget {
   const WellnessTab({super.key});
+
+  @override
+  State<WellnessTab> createState() => _WellnessTabState();
+}
+
+class _WellnessTabState extends State<WellnessTab> {
+  bool _ready = false;
+  String? _stage;
+  bool _hasPcos = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final stage = LifeStages.normalize(
+      ProfileService.cachedProfile?.lifecycleStage ??
+          prefs.getString('lifecycle_stage'),
+    );
+    final pcos = prefs.getString('pcos_status') == 'yes';
+    if (!mounted) return;
+    setState(() {
+      _stage = stage;
+      _hasPcos = pcos;
+      _ready = true;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,10 +66,16 @@ class WellnessTab extends StatelessWidget {
                   Tab(text: 'Calm'),
                 ],
               ),
-              const Expanded(
-                child: TabBarView(
-                  children: [_MovePage(), _EatPage(), _CalmPage()],
-                ),
+              Expanded(
+                child: !_ready
+                    ? const Center(child: CircularProgressIndicator(color: kWine))
+                    : TabBarView(
+                        children: [
+                          _MovePage(stage: _stage, hasPcos: _hasPcos),
+                          _EatPage(stage: _stage, hasPcos: _hasPcos),
+                          _CalmPage(stage: _stage),
+                        ],
+                      ),
               ),
             ],
           ),
@@ -45,10 +85,39 @@ class WellnessTab extends StatelessWidget {
   }
 }
 
+/// A small, quiet note. Used only where a safety line really matters.
+class _Note extends StatelessWidget {
+  final String text;
+  const _Note(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: kBlush.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.info_outline, size: 18, color: kWine),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(text, style: const TextStyle(fontSize: 13, height: 1.35)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // ======================= MOVE =======================
 
 class _MovePage extends StatefulWidget {
-  const _MovePage();
+  final String? stage;
+  final bool hasPcos;
+  const _MovePage({required this.stage, required this.hasPcos});
 
   @override
   State<_MovePage> createState() => _MovePageState();
@@ -72,63 +141,68 @@ class _MovePageState extends State<_MovePage> {
 
   @override
   Widget build(BuildContext context) {
-    final shown = WellnessData.routines
-        .where((r) => _tag == 'All' || r.tag == _tag)
-        .toList();
+    final all = WellnessData.routinesFor(widget.stage, widget.hasPcos);
+    final present = all.map((r) => r.tag).toSet();
+    final tags = [
+      'All',
+      for (final t in WellnessData.moveTagOrder)
+        if (present.contains(t)) t,
+    ];
+    final tag = tags.contains(_tag) ? _tag : 'All';
+    final shown = all.where((r) => tag == 'All' || r.tag == tag).toList();
+    final note = WellnessData.moveNote(widget.stage);
 
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
+        if (note != null) ...[
+          _Note(note),
+          const SizedBox(height: 14),
+        ],
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              for (final t in WellnessData.moveTags)
+              for (final t in tags)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: Pill(t, selected: _tag == t, onTap: () => setState(() => _tag = t)),
+                  child: Pill(t, selected: tag == t, onTap: () => setState(() => _tag = t)),
                 ),
             ],
           ),
         ),
         const SizedBox(height: 14),
-        for (final r in shown)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: AppCard(
-              onTap: () => _open(r),
-              child: Row(
-                children: [
-                  const CircleAvatar(
-                    backgroundColor: kBlush,
-                    child: Icon(Icons.play_arrow_rounded, color: kWine),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(r.title,
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 2),
-                        Text(r.blurb,
-                            style: const TextStyle(fontSize: 13, color: Colors.black54)),
-                        const SizedBox(height: 6),
-                        Pill('${r.minutes} min', icon: Icons.timer_outlined),
-                      ],
+        if (shown.isEmpty)
+          const AppCard(child: Text('No routines here yet. Check back soon.'))
+        else
+          for (final r in shown)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: AppCard(
+                onTap: () => _open(r),
+                child: Row(
+                  children: [
+                    const CircleAvatar(
+                      backgroundColor: kBlush,
+                      child: Icon(Icons.play_arrow_rounded, color: kWine),
                     ),
-                  ),
-                  const Icon(Icons.open_in_new, size: 18, color: Colors.black38),
-                ],
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(r.title,
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 2),
+                          Text(r.blurb,
+                              style: const TextStyle(fontSize: 13, color: Colors.black54)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        const SizedBox(height: 6),
-        const Text(
-          'Move in a way that feels good. Stop if something hurts. '
-          'Pain that stops you from daily activities is worth telling a doctor or a trusted adult.',
-          style: TextStyle(fontSize: 12, color: Colors.black45, height: 1.4),
-        ),
       ],
     );
   }
@@ -137,7 +211,9 @@ class _MovePageState extends State<_MovePage> {
 // ======================= EAT =======================
 
 class _EatPage extends StatefulWidget {
-  const _EatPage();
+  final String? stage;
+  final bool hasPcos;
+  const _EatPage({required this.stage, required this.hasPcos});
 
   @override
   State<_EatPage> createState() => _EatPageState();
@@ -186,7 +262,7 @@ class _EatPageState extends State<_EatPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => Padding(
+      builder: (_) => SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -204,7 +280,7 @@ class _EatPageState extends State<_EatPage> {
             Text(r.how, style: const TextStyle(height: 1.4)),
             if (r.allergens.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Text('Contains: ${r.allergens.join(', ')}',
+              Text('Contains: ${r.allergens.join(', ')}. Always check labels.',
                   style: const TextStyle(fontSize: 12, color: Colors.black54)),
             ],
             const SizedBox(height: 16),
@@ -269,9 +345,14 @@ class _EatPageState extends State<_EatPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded) return const Center(child: CircularProgressIndicator());
+    if (!_loaded) return const Center(child: CircularProgressIndicator(color: kWine));
 
-    final list = WellnessData.filter(_diet, _avoid);
+    final list = WellnessData.filter(
+      _diet,
+      _avoid,
+      stage: widget.stage,
+      hasPcos: widget.hasPcos,
+    );
     final today = DateTime.now();
     final dayOfYear = today.difference(DateTime(today.year, 1, 1)).inDays;
 
@@ -376,12 +457,6 @@ class _EatPageState extends State<_EatPage> {
               ),
           ],
         ],
-        const SizedBox(height: 8),
-        const Text(
-          'Food ideas only. Every body is different, so listen to your hunger and fullness. '
-          'If you have a food allergy, always check labels and ask a doctor.',
-          style: TextStyle(fontSize: 12, color: Colors.black45, height: 1.4),
-        ),
       ],
     );
   }
@@ -393,7 +468,15 @@ class _Pattern {
   final String name;
   final String note;
   final List<_Phase> phases;
-  const _Pattern(this.name, this.note, this.phases);
+  final Set<String> stages; // empty = every stage
+  final Set<String> hiddenFor; // stages where it should not show
+  const _Pattern(
+    this.name,
+    this.note,
+    this.phases, {
+    this.stages = const {},
+    this.hiddenFor = const {},
+  });
 }
 
 class _Phase {
@@ -404,32 +487,43 @@ class _Phase {
 }
 
 class _CalmPage extends StatefulWidget {
-  const _CalmPage();
+  final String? stage;
+  const _CalmPage({required this.stage});
 
   @override
   State<_CalmPage> createState() => _CalmPageState();
 }
 
 class _CalmPageState extends State<_CalmPage> with SingleTickerProviderStateMixin {
+  // Breath holds are left out during pregnancy.
   static const _patterns = <_Pattern>[
     _Pattern('Calm breathing', 'In for 4, out for 6. Good any time.', [
       _Phase('Breathe in', 4, true),
       _Phase('Breathe out', 6, false),
     ]),
-    _Pattern('Box breathing', 'Equal 4 counts. Good before exams.', [
+    _Pattern('Belly breathing', 'No holds. Let your belly rise as you breathe in.', [
+      _Phase('Breathe in', 4, true),
+      _Phase('Breathe out', 8, false),
+    ], stages: {LifeStages.pregnancy}),
+    _Pattern('Cooling breath', 'A slow, steady breath that many find helps during a hot flash.', [
+      _Phase('Breathe in slowly', 4, true),
+      _Phase('Breathe out', 6, false),
+    ], stages: {LifeStages.perimenopause, LifeStages.menopause}),
+    _Pattern('Box breathing', 'Equal 4 counts. Good for steady focus.', [
       _Phase('Breathe in', 4, true),
       _Phase('Hold', 4, null),
       _Phase('Breathe out', 4, false),
       _Phase('Hold', 4, null),
-    ]),
+    ], hiddenFor: {LifeStages.pregnancy}),
     _Pattern('4-7-8 for sleep', 'A slow pattern to wind down at night.', [
       _Phase('Breathe in', 4, true),
       _Phase('Hold', 7, null),
       _Phase('Breathe out', 8, false),
-    ]),
+    ], hiddenFor: {LifeStages.pregnancy}),
   ];
 
   late final AnimationController _c;
+  late final List<_Pattern> _visible;
   int _selected = 0;
   bool _running = false;
   String _label = 'Ready?';
@@ -438,6 +532,12 @@ class _CalmPageState extends State<_CalmPage> with SingleTickerProviderStateMixi
   void initState() {
     super.initState();
     _c = AnimationController(vsync: this, value: 0);
+    final stage = widget.stage;
+    _visible = _patterns.where((p) {
+      final shownHere = p.stages.isEmpty || (stage != null && p.stages.contains(stage));
+      final hidden = stage != null && p.hiddenFor.contains(stage);
+      return shownHere && !hidden;
+    }).toList();
   }
 
   @override
@@ -454,7 +554,7 @@ class _CalmPageState extends State<_CalmPage> with SingleTickerProviderStateMixi
     });
     await Future.delayed(const Duration(seconds: 1));
     while (_running && mounted) {
-      for (final p in _patterns[_selected].phases) {
+      for (final p in _visible[_selected].phases) {
         if (!_running || !mounted) return;
         setState(() => _label = p.label);
         HapticFeedback.lightImpact();
@@ -480,87 +580,104 @@ class _CalmPageState extends State<_CalmPage> with SingleTickerProviderStateMixi
     });
   }
 
+  Future<void> _callSupport() async {
+    final ok = await launchUrl(Uri.parse('tel:14416'));
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open the phone app.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final pattern = _patterns[_selected];
+    final pattern = _visible[_selected];
 
-    return ListView(
+    return Padding(
       padding: const EdgeInsets.all(20),
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (var i = 0; i < _patterns.length; i++)
-              Pill(
-                _patterns[i].name,
-                selected: _selected == i,
-                onTap: _running ? null : () => setState(() => _selected = i),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Text(pattern.note, style: const TextStyle(fontSize: 13, color: Colors.black54)),
-        const SizedBox(height: 20),
-        SizedBox(
-          height: 240,
-          child: Center(
-            child: AnimatedBuilder(
-              animation: _c,
-              builder: (_, __) {
-                final size = 110 + 110 * _c.value;
-                return Container(
-                  width: size,
-                  height: size,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: kBlush,
-                    border: Border.all(color: kWine, width: 3),
-                  ),
-                  child: Text(
-                    _label,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: kWine,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
+      child: Column(
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < _visible.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Pill(
+                      _visible[i].name,
+                      selected: _selected == i,
+                      onTap: _running ? null : () => setState(() => _selected = i),
                     ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(pattern.note,
+                style: const TextStyle(fontSize: 13, color: Colors.black54)),
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (_, box) {
+                final maxSize = math.min(box.maxHeight, 240.0);
+                final minSize = maxSize * 0.55;
+                return Center(
+                  child: AnimatedBuilder(
+                    animation: _c,
+                    builder: (_, __) {
+                      final size = minSize + (maxSize - minSize) * _c.value;
+                      return Container(
+                        width: size,
+                        height: size,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: kBlush,
+                          border: Border.all(color: kWine, width: 3),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Text(
+                            _label,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            style: const TextStyle(
+                              color: kWine,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 );
               },
             ),
           ),
-        ),
-        const SizedBox(height: 12),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: kWine,
-            minimumSize: const Size.fromHeight(50),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: kWine,
+              minimumSize: const Size.fromHeight(50),
+            ),
+            onPressed: _running ? _stop : _start,
+            icon: Icon(_running ? Icons.stop : Icons.play_arrow),
+            label: Text(_running ? 'Stop' : 'Start'),
           ),
-          onPressed: _running ? _stop : _start,
-          icon: Icon(_running ? Icons.stop : Icons.play_arrow),
-          label: Text(_running ? 'Stop' : 'Start'),
-        ),
-        const SizedBox(height: 20),
-        const AppCard(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.favorite_border, color: kWine),
-              SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Feeling overwhelmed is normal, especially with exams, friends and '
-                  'changing hormones. If sadness or worry lasts for weeks, please talk to '
-                  'a parent, a teacher or a doctor. You do not have to handle it alone.',
-                  style: TextStyle(fontSize: 13, height: 1.4),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+          if (widget.stage == LifeStages.postpartum) ...[
+            const SizedBox(height: 10),
+            TextButton.icon(
+              onPressed: _callSupport,
+              icon: const Icon(Icons.phone_outlined, size: 18),
+              label: const Text('Feeling low for 2 weeks or more? Call Tele MANAS 14416',
+                  style: TextStyle(fontSize: 12)),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
