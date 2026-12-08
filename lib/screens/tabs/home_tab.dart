@@ -383,9 +383,7 @@ class _HomeTabState extends State<HomeTab> {
 
   /// The only check-in entry point on Home. Shows a tick once done.
   Widget _quickRow(HerData d) {
-    // ASSUMPTION: d.mood is today's mood. If it is the latest mood ever,
-    // add a `checkedInToday` getter to HerData and use that instead.
-    final checkedIn = d.mood != null;
+    final checkedIn = d.checkedInToday;
     return Row(
       children: [
         _quick(Icons.water_drop_outlined, 'Log period', _logPeriod),

@@ -176,33 +176,65 @@ class _TrackTabState extends State<TrackTab> {
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
       );
 
-  Widget _bars(List<int> lengths) {
-    final shown =
-        lengths.length > 6 ? lengths.sublist(lengths.length - 6) : lengths;
+  Widget _chips(String title, IconData icon, List<String> values, String empty) {
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(icon, color: kWine, size: 20),
+          const SizedBox(width: 8),
+          Text(title,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        ]),
+        const SizedBox(height: 10),
+        if (values.isEmpty)
+          Text(empty, style: const TextStyle(color: Colors.black54))
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [for (final value in values) Pill(value, selected: true)],
+          ),
+      ]),
+    );
+  }
+
+    static const _short = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+  ];
+
+  Widget _bars(List<int> lengths, List<DateTime> starts) {
+    final from = lengths.length > 6 ? lengths.length - 6 : 0;
+    final shown = lengths.sublist(from);
+    final labels = starts.sublist(from);
     final maxLen = shown.reduce((a, b) => a > b ? a : b);
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Cycle length',
+        const Text('Cycle length (days)',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 14),
         SizedBox(
-          height: 130,
+          height: 150,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              for (final l in shown)
+              for (var i = 0; i < shown.length; i++)
                 Column(mainAxisAlignment: MainAxisAlignment.end, children: [
-                  Text('$l', style: const TextStyle(fontSize: 12)),
+                  Text('${shown[i]}', style: const TextStyle(fontSize: 12)),
                   const SizedBox(height: 4),
                   Container(
                     width: 28,
-                    height: 90 * l / maxLen,
+                    height: 90 * shown[i] / maxLen,
                     decoration: BoxDecoration(
                       color: kWine,
                       borderRadius: BorderRadius.circular(8),
                     ),
                   ),
+                  const SizedBox(height: 6),
+                  Text(_short[labels[i].month - 1],
+                      style: const TextStyle(
+                          fontSize: 11, color: Colors.black54)),
                 ]),
             ],
           ),
@@ -210,28 +242,6 @@ class _TrackTabState extends State<TrackTab> {
       ]),
     );
   }
-
-  Widget _chips(String title, IconData icon, List<String> items, String empty) {
-    return AppCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(icon, color: kWine, size: 20),
-          const SizedBox(width: 8),
-          Text(title,
-              style:
-                  const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        ]),
-        const SizedBox(height: 10),
-        if (items.isEmpty)
-          Text(empty, style: const TextStyle(color: Colors.black54))
-        else
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final s in items) Pill(s, selected: true),
-          ]),
-      ]),
-    );
-  }
-
   // ---------- Sections ----------
   Widget _history(HerData data) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -264,7 +274,6 @@ class _TrackTabState extends State<TrackTab> {
 
   Widget _patterns(HerData data) {
     final lengths = data.lengths;
-    final all = {...data.symptoms, ...data.checkInSymptoms}.toList();
     final spread = lengths.isEmpty
         ? 0
         : lengths.reduce((a, b) => a > b ? a : b) -
@@ -289,7 +298,7 @@ class _TrackTabState extends State<TrackTab> {
           _stat('Longest', '${lengths.reduce((a, b) => a > b ? a : b)} d'),
         ]),
         const SizedBox(height: 14),
-        _bars(lengths),
+        _bars(lengths, data.cycleStarts),
         const SizedBox(height: 14),
         AppCard(
           child: Row(children: [
@@ -304,10 +313,7 @@ class _TrackTabState extends State<TrackTab> {
         ),
       ],
       const SizedBox(height: 14),
-      _chips('Symptoms', Icons.monitor_heart_outlined, all, 'None logged'),
-      const SizedBox(height: 14),
-      _chips('Latest mood', Icons.mood_outlined,
-          data.mood == null ? [] : [data.mood!], 'No check-in yet'),
+      _topSymptoms(data),
     ]);
   }
 
@@ -351,6 +357,8 @@ class _TrackTabState extends State<TrackTab> {
         const SizedBox(height: 14),
         _calendar(data),
         const SizedBox(height: 18),
+        _today(data),
+        const SizedBox(height: 18),
         _history(data),
         const SizedBox(height: 18),
         _patterns(data),
@@ -365,6 +373,81 @@ class _TrackTabState extends State<TrackTab> {
     ),
   ),
 ),
+    );
+  }
+    Widget _scoreRow(IconData icon, String label, String value) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(children: [
+          Icon(icon, size: 18, color: kWine),
+          const SizedBox(width: 8),
+          Text(label, style: const TextStyle(color: Colors.black54)),
+          const Spacer(),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
+        ]),
+      );
+
+  Widget _today(HerData data) {
+    final c = data.todayCheckin;
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.today_outlined, color: kWine, size: 20),
+          const SizedBox(width: 8),
+          const Text('Today',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const Spacer(),
+          TextButton(
+            onPressed: _checkIn,
+            child: Text(c == null ? 'Check in' : 'Edit'),
+          ),
+        ]),
+        if (c == null)
+          const Text('No check-in yet',
+              style: TextStyle(color: Colors.black54))
+        else ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Pill(c.mood, selected: true),
+          ),
+          const SizedBox(height: 10),
+          if (c.energy != null)
+            _scoreRow(Icons.bolt_outlined, 'Energy', '${c.energy}/5'),
+          if (data.todaySymptoms.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final s in data.todaySymptoms) Pill(s, selected: true),
+            ]),
+          ],
+          if (c.notes != null && c.notes!.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(c.notes!, style: const TextStyle(color: Colors.black54)),
+          ],
+        ],
+      ]),
+    );
+  }
+
+  Widget _topSymptoms(HerData data) {
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Row(children: [
+          Icon(Icons.monitor_heart_outlined, color: kWine, size: 20),
+          SizedBox(width: 8),
+          Text('Symptoms',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        ]),
+        const SizedBox(height: 4),
+        const Text('Last 30 days, number of days logged',
+            style: TextStyle(fontSize: 12, color: Colors.black54)),
+        const SizedBox(height: 10),
+        if (data.topSymptoms.isEmpty)
+          const Text('None logged', style: TextStyle(color: Colors.black54))
+        else
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final e in data.topSymptoms)
+              Pill('${e.key} (${e.value})', selected: true),
+          ]),
+      ]),
     );
   }
 }

@@ -101,6 +101,9 @@ class HerData {
   Map<String, int> periodIds = {};
   List<String> symptoms = [], checkInSymptoms = [];
   String? mood, stage, name;
+  CheckinResponse? todayCheckin;
+  List<String> todaySymptoms = [];
+  List<MapEntry<String, int>> topSymptoms = []; // last 30 days, days logged
 
   static Future<HerData> load() async {
     final d = HerData();
@@ -153,26 +156,37 @@ class HerData {
       }
     }
 
-    // Process symptoms
-    if (backendSymptoms.isNotEmpty) {
-      d.symptoms = backendSymptoms.map((s) => s.name).toSet().toList();
-    } else {
-      d.symptoms = p.getStringList('symptoms') ?? [];
-    }
+        // Symptoms: last 30 days only, each counted once per day.
+    final nowLocal = DateTime.now();
+    final todayDate = DateTime(nowLocal.year, nowLocal.month, nowLocal.day);
+    final cutoff = todayDate.subtract(const Duration(days: 30));
+    DateTime dayOf(DateTime x) => DateTime(x.year, x.month, x.day);
 
-    // Process checkins
+    final daysByName = <String, Set<DateTime>>{};
+    final todayNames = <String>{};
+    for (final s in backendSymptoms) {
+      final day = dayOf(s.recordedOn);
+      if (day.isBefore(cutoff)) continue;
+      daysByName.putIfAbsent(s.name, () => <DateTime>{}).add(day);
+      if (day == todayDate) todayNames.add(s.name);
+    }
+    final ranked = daysByName.entries
+        .map((e) => MapEntry(e.key, e.value.length))
+        .toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    d.topSymptoms = ranked.take(5).toList();
+    d.todaySymptoms = todayNames.toList();
+    d.symptoms = d.topSymptoms.map((e) => e.key).toList();
+    d.checkInSymptoms = d.todaySymptoms;
+
+    // Check-ins (the list comes newest first)
     if (backendCheckins.isNotEmpty) {
       d.mood = backendCheckins.first.mood;
-      if (backendCheckins.first.notes != null) {
-        d.checkInSymptoms = backendCheckins.first.notes!
-            .split(',')
-            .map((s) => s.trim())
-            .where((s) => s.isNotEmpty)
-            .toList();
-      }
+      d.todayCheckin = backendCheckins
+          .where((c) => dayOf(c.recordedOn) == todayDate)
+          .firstOrNull;
     } else {
       d.mood = p.getString('checkin_mood');
-      d.checkInSymptoms = p.getStringList('checkin_symptoms') ?? [];
     }
 
     // Process stage
@@ -195,9 +209,6 @@ class HerData {
         .map((entry) => '${entry.key}|${entry.value.toIso8601String()}')
         .toList();
     p.setStringList('period_end_dates', endDateEntries);
-    if (d.symptoms.isNotEmpty) {
-      p.setStringList('symptoms', d.symptoms);
-    }
     if (d.mood != null) {
       p.setString('checkin_mood', d.mood!);
     }
@@ -261,6 +272,13 @@ class HerData {
       lengths.isEmpty ? 28 : lengths.reduce((a, b) => a + b) / lengths.length;
 
   int get cycleDay => last == null ? 0 : today.difference(last!).inDays + 1;
+    bool get checkedInToday => todayCheckin != null;
+
+  /// Start date of each cycle, one per entry in `lengths`.
+  List<DateTime> get cycleStarts {
+    final asc = [...periods]..sort();
+    return asc.length < 2 ? [] : asc.sublist(0, asc.length - 1);
+  }
 
   DateTime? get next => last?.add(Duration(days: avg.round()));
 
