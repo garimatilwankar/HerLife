@@ -133,10 +133,14 @@ class TrackingService {
   }
 
   /// Creates or updates a daily check-in entry via POST /api/checkins.
+  /// The backend replaces the whole day's entry, so always send every
+  /// field the user has set.
   static Future<CheckinResponse?> createCheckin(
     DateTime recordedOn,
     String mood, {
     int? energy,
+    int? sleepQuality,
+    int? waterGlasses,
     String? notes,
   }) async {
     try {
@@ -145,6 +149,8 @@ class TrackingService {
         'recorded_on': _formatDate(recordedOn),
         'mood': mood.trim(),
         'energy': ?energy,
+        'sleep_quality': ?sleepQuality,
+        'water_glasses': ?waterGlasses,
         'notes': ?notes,
       };
 

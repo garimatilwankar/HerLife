@@ -328,6 +328,10 @@ class _MainNavigationState extends State<MainNavigation> {
 // in lib/main.dart. It uses only imports main.dart already has
 // (material, SharedPreferences, TrackingService, kBg, kBlush, kWine).
 
+// PASTE THIS OVER the existing `class CheckInScreen` and `_CheckInScreenState`
+// in lib/main.dart. It uses only imports main.dart already has
+// (material, SharedPreferences, TrackingService, kBg, kBlush, kWine).
+
 class CheckInScreen extends StatefulWidget {
   const CheckInScreen({super.key});
 
@@ -338,8 +342,16 @@ class CheckInScreen extends StatefulWidget {
 class _CheckInScreenState extends State<CheckInScreen> {
   String? mood;
   int? energy; // 1 (low) to 5 (high), optional
+  int? sleepQuality; // 1 (poor) to 5 (great), optional
+  int water = 0; // glasses, 0 to 12
   final Set<String> symptoms = {};
+
+  /// Symptoms already logged today: name -> ids. Used so saving twice
+  /// never creates duplicates, and unticking one removes it.
+  final Map<String, List<int>> _saved = {};
+
   final TextEditingController _note = TextEditingController();
+  bool _loading = true;
   bool _saving = false;
 
   // The mood words must stay exactly as they are: the backend, Home and
@@ -367,10 +379,12 @@ class _CheckInScreenState extends State<CheckInScreen> {
     'Low mood',
   ];
 
+  static const _line = Color(0xFFF1D6DA);
+
   @override
   void initState() {
     super.initState();
-    _loadMood();
+    _loadToday();
   }
 
   @override
@@ -379,43 +393,77 @@ class _CheckInScreenState extends State<CheckInScreen> {
     super.dispose();
   }
 
-  /// Pre-selects the last saved mood. Symptoms are NOT pre-loaded any more:
-  /// the old code ticked every symptom ever logged and then saved them all
-  /// again, creating duplicates.
-  Future<void> _loadMood() async {
+  bool _isToday(DateTime d) {
+    final n = DateTime.now();
+    return d.year == n.year && d.month == n.month && d.day == n.day;
+  }
+
+  /// Fills the form with what she already logged today (if anything).
+  Future<void> _loadToday() async {
     try {
-      final checkins = await TrackingService.getCheckins();
-      final prefs = await SharedPreferences.getInstance();
-      final savedMood = checkins.isNotEmpty
-          ? checkins.first.mood
-          : prefs.getString('checkin_mood');
+      final checkinsF = TrackingService.getCheckins();
+      final symptomsF = TrackingService.getSymptoms();
+      final checkins = await checkinsF;
+      final allSymptoms = await symptomsF;
+
+      final today = checkins.where((c) => _isToday(c.recordedOn)).firstOrNull;
+
       if (!mounted) return;
-      setState(() => mood = savedMood);
+      setState(() {
+        if (today != null) {
+          mood = today.mood;
+          energy = today.energy;
+          sleepQuality = today.sleepQuality;
+          water = today.waterGlasses ?? 0;
+          _note.text = today.notes ?? '';
+        }
+        for (final s in allSymptoms.where((s) => _isToday(s.recordedOn))) {
+          _saved.putIfAbsent(s.name, () => []).add(s.id);
+          symptoms.add(s.name);
+        }
+        _loading = false;
+      });
     } catch (_) {
       // Not being able to pre-fill is fine. She can still check in.
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _save() async {
-    if (mood == null || _saving) return;
+    if (mood == null || _saving || _loading) return;
     setState(() => _saving = true);
 
     final now = DateTime.now();
     final note = _note.text.trim();
 
+    final toAdd = symptoms.where((s) => !_saved.containsKey(s)).toList();
+    final idsToRemove = _saved.entries
+        .where((e) => !symptoms.contains(e.key))
+        .expand((e) => e.value)
+        .toList();
+
     try {
-      // TrackingService never throws: it returns null when a call fails,
-      // so the results must be checked or a failed save looks like success.
+      // TrackingService never throws: it returns null (or false) when a
+      // call fails, so the results must be checked or a failed save
+      // looks like success.
       final saved = await TrackingService.createCheckin(
         now,
         mood!,
         energy: energy,
+        sleepQuality: sleepQuality,
+        waterGlasses: water > 0 ? water : null,
         notes: note.isEmpty ? null : note,
       );
-      final results = await Future.wait(
-        symptoms.map((s) => TrackingService.createSymptom(now, s)),
+      final added = await Future.wait(
+        toAdd.map((s) => TrackingService.createSymptom(now, s)),
       );
-      if (saved == null || results.any((r) => r == null)) {
+      final removed = await Future.wait(
+        idsToRemove.map((id) => TrackingService.deleteSymptom(id)),
+      );
+
+      if (saved == null ||
+          added.any((r) => r == null) ||
+          removed.any((ok) => !ok)) {
         throw Exception('save failed');
       }
 
@@ -437,6 +485,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
     }
   }
 
+  // ---------- pieces ----------
   Widget _label(String text) => Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: Text(
@@ -467,7 +516,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
           color: selected ? kBlush : Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: selected ? kWine : const Color(0xFFF1D6DA),
+            color: selected ? kWine : _line,
             width: selected ? 2 : 1,
           ),
         ),
@@ -493,18 +542,23 @@ class _CheckInScreenState extends State<CheckInScreen> {
   }
 
   /// 1 to 5. Tap the selected number again to clear it.
-  Widget _energyRow() {
+  Widget _scaleRow(
+    int? value,
+    void Function(int?) onChanged,
+    String low,
+    String high,
+  ) {
     return Column(
       children: [
         Row(
           children: List.generate(5, (i) {
             final v = i + 1;
-            final on = energy == v;
+            final on = value == v;
             return Expanded(
               child: Padding(
                 padding: EdgeInsets.only(left: i == 0 ? 0 : 8),
                 child: GestureDetector(
-                  onTap: () => setState(() => energy = on ? null : v),
+                  onTap: () => onChanged(on ? null : v),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
                     height: 44,
@@ -512,9 +566,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
                     decoration: BoxDecoration(
                       color: on ? kWine : Colors.white,
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: on ? kWine : const Color(0xFFF1D6DA),
-                      ),
+                      border: Border.all(color: on ? kWine : _line),
                     ),
                     child: Text(
                       '$v',
@@ -531,12 +583,52 @@ class _CheckInScreenState extends State<CheckInScreen> {
           }),
         ),
         const SizedBox(height: 6),
-        const Row(
+        Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('Low', style: TextStyle(fontSize: 11, color: Colors.black54)),
-            Text('High', style: TextStyle(fontSize: 11, color: Colors.black54)),
+            Text(low,
+                style: const TextStyle(fontSize: 11, color: Colors.black54)),
+            Text(high,
+                style: const TextStyle(fontSize: 11, color: Colors.black54)),
           ],
+        ),
+      ],
+    );
+  }
+
+  Widget _roundButton(IconData icon, VoidCallback? onTap) {
+    return Material(
+      color: Colors.white,
+      shape: const CircleBorder(side: BorderSide(color: _line)),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Icon(icon, color: onTap == null ? Colors.black26 : kWine),
+        ),
+      ),
+    );
+  }
+
+  Widget _waterRow() {
+    return Row(
+      children: [
+        _roundButton(
+          Icons.remove,
+          water > 0 ? () => setState(() => water--) : null,
+        ),
+        Expanded(
+          child: Center(
+            child: Text(
+              '$water ${water == 1 ? 'glass' : 'glasses'}',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+        _roundButton(
+          Icons.add,
+          water < 12 ? () => setState(() => water++) : null,
         ),
       ],
     );
@@ -554,7 +646,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
           showCheckmark: false,
           backgroundColor: Colors.white,
           selectedColor: kWine,
-          side: BorderSide(color: on ? kWine : const Color(0xFFF1D6DA)),
+          side: BorderSide(color: on ? kWine : _line),
           labelStyle: TextStyle(
             fontSize: 13,
             color: on ? Colors.white : Colors.black87,
@@ -571,6 +663,11 @@ class _CheckInScreenState extends State<CheckInScreen> {
     );
   }
 
+  OutlineInputBorder _border(Color c) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: c),
+      );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -586,6 +683,12 @@ class _CheckInScreenState extends State<CheckInScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            if (_loading)
+              const LinearProgressIndicator(
+                minHeight: 2,
+                color: kWine,
+                backgroundColor: kBlush,
+              ),
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
@@ -596,7 +699,23 @@ class _CheckInScreenState extends State<CheckInScreen> {
                     _moodRow(),
                     const SizedBox(height: 24),
                     _label('Energy'),
-                    _energyRow(),
+                    _scaleRow(
+                      energy,
+                      (v) => setState(() => energy = v),
+                      'Low',
+                      'High',
+                    ),
+                    const SizedBox(height: 24),
+                    _label('Sleep'),
+                    _scaleRow(
+                      sleepQuality,
+                      (v) => setState(() => sleepQuality = v),
+                      'Poor',
+                      'Great',
+                    ),
+                    const SizedBox(height: 24),
+                    _label('Water'),
+                    _waterRow(),
                     const SizedBox(height: 24),
                     _label('Symptoms'),
                     _symptomChips(),
@@ -610,20 +729,9 @@ class _CheckInScreenState extends State<CheckInScreen> {
                         hintText: 'Anything else? (optional)',
                         filled: true,
                         fillColor: Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide:
-                              const BorderSide(color: Color(0xFFF1D6DA)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide:
-                              const BorderSide(color: Color(0xFFF1D6DA)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: const BorderSide(color: kWine),
-                        ),
+                        border: _border(_line),
+                        enabledBorder: _border(_line),
+                        focusedBorder: _border(kWine),
                       ),
                     ),
                   ],
@@ -644,7 +752,8 @@ class _CheckInScreenState extends State<CheckInScreen> {
                       borderRadius: BorderRadius.circular(16),
                     ),
                   ),
-                  onPressed: (mood == null || _saving) ? null : _save,
+                  onPressed:
+                      (mood == null || _saving || _loading) ? null : _save,
                   child: _saving
                       ? const SizedBox(
                           width: 22,
