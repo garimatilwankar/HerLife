@@ -17,6 +17,7 @@ import 'package:herlife/widgets/server_config_dialog.dart';
 import 'package:herlife/core/tab_nav.dart';
 import 'package:herlife/screens/onboarding/onboarding_screen.dart';
 import 'package:herlife/services/profile_service.dart';
+import 'package:herlife/core/app_lock.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 void main() async {
@@ -31,9 +32,10 @@ class HerLifeApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
       title: 'HerLife',
+      navigatorKey: appNavigatorKey,
+      builder: (context, child) => AppLockGate(child: child!),
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: kWine),

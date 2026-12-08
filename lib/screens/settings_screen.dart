@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:herlife/core/app_lock.dart';
+import 'package:herlife/main.dart' show AppGate;
+import 'package:herlife/screens/clinical_summary_screen.dart';
 import 'package:herlife/screens/edit_profile_screen.dart';
 import 'package:herlife/screens/lifecycle_screen.dart';
+import 'package:herlife/screens/settings_pages.dart';
 import 'package:herlife/services/auth_service.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:herlife/main.dart' show AppGate;
 import 'package:herlife/services/profile_service.dart';
 import 'package:herlife/widgets/herlife_header.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -18,8 +21,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? name;
   String? email;
   String? lifecycleStage;
-  bool notifications = true;
-  bool anonymousTelemetry = false;
+  bool appLock = false;
 
   static const wine = Color(0xFF7B2946);
   static const blush = Color(0xFFF3DDE5);
@@ -36,87 +38,58 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final savedEmail = await AuthService.currentEmail();
     final profile = await ProfileService.getProfile();
     final prefs = await SharedPreferences.getInstance();
+    final lockOn = await AppLock.isEnabled();
 
     if (!mounted) return;
 
     setState(() {
       name = savedName;
       email = savedEmail;
-      lifecycleStage = profile?.lifecycleStage ?? prefs.getString('lifecycle_stage');
-      notifications = prefs.getBool('notifications_enabled') ?? true;
-      anonymousTelemetry =
-          prefs.getBool('anonymous_telemetry_enabled') ?? false;
+      lifecycleStage =
+          profile?.lifecycleStage ?? prefs.getString('lifecycle_stage');
+      appLock = lockOn;
     });
   }
 
-  Future<void> _saveSetting(String key, bool value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(key, value);
-  }
-
-  Future<void> _changeLifecycleStage() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => const LifecycleScreen(),
-      ),
-    );
-
+  Future<void> _open(Widget page) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
     _loadProfile();
   }
 
-  Future<void> _clearHealthData() async {
-    final shouldClear = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Clear health data?'),
-          content: const Text(
-            'This will remove your locally stored period, symptom, '
-            'mood and check-in data. Your account will remain active.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: wine),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Clear data'),
-            ),
-          ],
-        );
-      },
+  Future<void> _toggleLock(bool turnOn) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => PinSetupScreen(turnOff: !turnOn)),
     );
+    if (changed != true) return;
 
-    if (shouldClear != true) return;
-
-    final prefs = await SharedPreferences.getInstance();
-
-    const healthKeys = [
-      'period_start',
-      'period_history',
-      'period_end_dates',
-      'symptoms',
-      'checkin_mood',
-      'checkin_symptoms',
-    ];
-
-    for (final key in healthKeys) {
-      await prefs.remove(key);
-    }
-
+    final lockOn = await AppLock.isEnabled();
     if (!mounted) return;
-
+    setState(() => appLock = lockOn);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Health data cleared from this device.'),
+      SnackBar(content: Text(lockOn ? 'App lock is on' : 'App lock is off')),
+    );
+  }
+
+  void _showAbout() {
+    showAboutDialog(
+      context: context,
+      applicationName: 'HerLife',
+      applicationVersion: 'Version 1.0.0',
+      applicationIcon: const CircleAvatar(
+        radius: 24,
+        backgroundColor: blush,
+        child: Icon(Icons.favorite_outline, color: wine),
       ),
+      applicationLegalese:
+          'HerLife gives general health information and helps you notice '
+          'patterns in your own data. It is not a medical device and does '
+          'not diagnose. Talk to a doctor about any health concern.',
     );
   }
 
   Future<void> _logout() async {
+    await AppLock.disable();
     await AuthService.logOut();
 
     if (!mounted) return;
@@ -124,14 +97,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const AppGate()),
       (route) => false,
-    );
-  }
-
-  void _showComingSoon(String title) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$title will be available in a future update.'),
-      ),
     );
   }
 
@@ -145,7 +110,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       backgroundColor: background,
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
           children: [
             const HerLifeHeader(showAsk: false),
             const SizedBox(height: 20),
@@ -157,55 +122,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 _settingTile(
                   icon: Icons.person_outline,
-                  title: 'Edit Profile',
-                  subtitle: 'Update your personal information',
-                  onTap: () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const EditProfileScreen(),
-                      ),
-                    );
-                    _loadProfile();
-                  },
+                  title: 'Edit profile',
+                  subtitle: 'Name and personal details',
+                  onTap: () => _open(const EditProfileScreen()),
                 ),
                 _divider(),
                 _settingTile(
                   icon: Icons.auto_awesome_outlined,
-                  title: 'Lifecycle Stage',
+                  title: 'Life stage',
                   subtitle: stage,
-                  onTap: _changeLifecycleStage,
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 24),
-            _sectionTitle('PREFERENCES'),
-            _settingCard(
-              children: [
-                _switchTile(
-                  icon: Icons.notifications_none,
-                  title: 'Notifications',
-                  subtitle: 'Health reminders and updates',
-                  value: notifications,
-                  onChanged: (value) {
-                    setState(() => notifications = value);
-                    _saveSetting('notifications_enabled', value);
-                  },
-                ),
-                _divider(),
-                _settingTile(
-                  icon: Icons.palette_outlined,
-                  title: 'App Appearance',
-                  subtitle: 'Light appearance',
-                  onTap: () => _showComingSoon('App appearance'),
-                ),
-                _divider(),
-                _settingTile(
-                  icon: Icons.language_outlined,
-                  title: 'Language & Units',
-                  subtitle: 'English • Metric',
-                  onTap: () => _showComingSoon('Language and units'),
+                  onTap: () => _open(const LifecycleScreen()),
                 ),
               ],
             ),
@@ -214,43 +140,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _sectionTitle('PRIVACY & SECURITY'),
             _settingCard(
               children: [
-                _settingTile(
-                  icon: Icons.privacy_tip_outlined,
-                  title: 'Privacy & Data',
-                  subtitle: 'Manage your locally stored health data',
-                  onTap: _clearHealthData,
+                _switchTile(
+                  icon: Icons.lock_outline,
+                  title: 'App lock',
+                  subtitle: appLock
+                      ? 'PIN needed to open HerLife'
+                      : 'Ask for a PIN when HerLife opens',
+                  value: appLock,
+                  onChanged: _toggleLock,
                 ),
                 _divider(),
                 _settingTile(
-                  icon: Icons.lock_outline,
-                  title: 'App Lock',
-                  subtitle: 'Biometric protection will be available later',
-                  trailing: const Text(
-                    'Soon',
-                    style: TextStyle(
-                      color: wine,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  onTap: () => _showComingSoon('App lock'),
+                  icon: Icons.privacy_tip_outlined,
+                  title: 'Privacy & data',
+                  subtitle: 'See what is stored, delete your account',
+                  onTap: () => _open(const PrivacyDataScreen()),
                 ),
                 _divider(),
                 _settingTile(
                   icon: Icons.description_outlined,
-                  title: 'Export Clinical Summary',
-                  subtitle: 'Prepare a summary of your tracked information',
-                  onTap: () => _showComingSoon('Clinical summary export'),
-                ),
-                _divider(),
-                _switchTile(
-                  icon: Icons.analytics_outlined,
-                  title: 'Anonymous Telemetry',
-                  subtitle: 'Help improve HerLife without sharing health data',
-                  value: anonymousTelemetry,
-                  onChanged: (value) {
-                    setState(() => anonymousTelemetry = value);
-                    _saveSetting('anonymous_telemetry_enabled', value);
-                  },
+                  title: 'Health summary for doctor',
+                  subtitle: 'Your cycles and symptoms, ready to share',
+                  onTap: () => _open(const ClinicalSummaryScreen()),
                 ),
               ],
             ),
@@ -261,28 +172,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 _settingTile(
                   icon: Icons.help_outline,
-                  title: 'Help & Support',
-                  subtitle: 'Get help using HerLife',
-                  onTap: () => _showComingSoon('Help and support'),
+                  title: 'Help & FAQ',
+                  subtitle: 'How to use HerLife',
+                  onTap: () => _open(const HelpScreen()),
                 ),
                 _divider(),
                 _settingTile(
                   icon: Icons.info_outline,
                   title: 'About HerLife',
                   subtitle: 'Version 1.0.0',
-                  onTap: () => _showComingSoon('About HerLife'),
+                  onTap: _showAbout,
                 ),
                 _divider(),
                 _settingTile(
                   icon: Icons.policy_outlined,
-                  title: 'Privacy Policy',
+                  title: 'Privacy policy',
                   subtitle: 'How HerLife handles your information',
-                  onTap: () => _showComingSoon('Privacy policy'),
+                  onTap: () => _open(const PrivacyPolicyScreen()),
                 ),
               ],
             ),
-
-            const SizedBox(height: 28),
 
             const SizedBox(height: 24),
 
@@ -299,9 +208,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
-
-            const SizedBox(height: 24),
-
           ],
         ),
       ),
@@ -357,15 +263,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           IconButton(
             tooltip: 'Edit profile',
-            onPressed: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const EditProfileScreen(),
-                ),
-              );
-              _loadProfile();
-            },
+            onPressed: () => _open(const EditProfileScreen()),
             icon: const Icon(Icons.edit_outlined, color: wine),
           ),
         ],
@@ -399,49 +297,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Widget _leadingIcon(IconData icon) {
+    return Container(
+      width: 42,
+      height: 42,
+      decoration: BoxDecoration(
+        color: blush,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(icon, color: wine, size: 21),
+    );
+  }
+
+  Widget _tileText(String text, {required bool isTitle}) {
+    return Text(
+      text,
+      style: isTitle
+          ? const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)
+          : const TextStyle(fontSize: 12, color: Colors.black54),
+    );
+  }
+
   Widget _settingTile({
     required IconData icon,
     required String title,
     required String subtitle,
     required VoidCallback onTap,
-    Widget? trailing,
   }) {
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 6,
-      ),
-      leading: Container(
-        width: 42,
-        height: 42,
-        decoration: BoxDecoration(
-          color: blush,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Icon(icon, color: wine, size: 21),
-      ),
-      title: Text(
-        title,
-        style: const TextStyle(
-          fontWeight: FontWeight.w600,
-          fontSize: 15,
-        ),
-      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      leading: _leadingIcon(icon),
+      title: _tileText(title, isTitle: true),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 3),
-        child: Text(
-          subtitle,
-          style: const TextStyle(
-            fontSize: 12,
-            color: Colors.black54,
-          ),
-        ),
+        child: _tileText(subtitle, isTitle: false),
       ),
-      trailing: trailing ??
-          const Icon(
-            Icons.chevron_right,
-            color: Colors.black38,
-          ),
+      trailing: const Icon(Icons.chevron_right, color: Colors.black38),
       onTap: onTap,
     );
   }
@@ -454,49 +345,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required ValueChanged<bool> onChanged,
   }) {
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 6,
-      ),
-      leading: Container(
-        width: 42,
-        height: 42,
-        decoration: BoxDecoration(
-          color: blush,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Icon(icon, color: wine, size: 21),
-      ),
-      title: Text(
-        title,
-        style: const TextStyle(
-          fontWeight: FontWeight.w600,
-          fontSize: 15,
-        ),
-      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      leading: _leadingIcon(icon),
+      title: _tileText(title, isTitle: true),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 3),
-        child: Text(
-          subtitle,
-          style: const TextStyle(
-            fontSize: 12,
-            color: Colors.black54,
-          ),
-        ),
+        child: _tileText(subtitle, isTitle: false),
       ),
       trailing: Switch(
         value: value,
         onChanged: onChanged,
         activeThumbColor: wine,
       ),
+      onTap: () => onChanged(!value),
     );
   }
 
   Widget _divider() {
-    return const Divider(
-      height: 1,
-      indent: 74,
-      endIndent: 16,
-    );
+    return const Divider(height: 1, indent: 74, endIndent: 16);
   }
 }
