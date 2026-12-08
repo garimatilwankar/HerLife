@@ -30,6 +30,8 @@ class CheckinCreate(BaseModel):
     recorded_on: date
     mood: str = Field(min_length=1, max_length=50)
     energy: int | None = Field(default=None, ge=1, le=5)
+    sleep_quality: int | None = Field(default=None, ge=1, le=5)
+    water_glasses: int | None = Field(default=None, ge=0, le=12)
     notes: str | None = None
 
 
@@ -37,3 +39,6 @@ class CheckinResponse(CheckinCreate):
     id: int
 
     model_config = {"from_attributes": True}
+    energy: int | None = Field(default=None, ge=1, le=5)
+    sleep_quality: int | None = Field(default=None, ge=1, le=5)
+    water_glasses: int | None = Field(default=None, ge=0, le=12)

@@ -145,6 +145,8 @@ class CheckinResponse {
   final DateTime recordedOn;
   final String mood;
   final int? energy;
+  final int? sleepQuality;
+  final int? waterGlasses;
   final String? notes;
 
   const CheckinResponse({
@@ -152,6 +154,8 @@ class CheckinResponse {
     required this.recordedOn,
     required this.mood,
     this.energy,
+    this.sleepQuality,
+    this.waterGlasses,
     this.notes,
   });
 
@@ -161,6 +165,8 @@ class CheckinResponse {
       recordedOn: DateTime.parse(json['recorded_on'] as String),
       mood: json['mood'] as String,
       energy: json['energy'] as int?,
+      sleepQuality: json['sleep_quality'] as int?,
+      waterGlasses: json['water_glasses'] as int?,
       notes: json['notes'] as String?,
     );
   }

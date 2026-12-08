@@ -7,7 +7,7 @@ import 'package:herlife/screens/tabs/ui.dart';
 import 'package:herlife/widgets/herlife_header.dart';
 import 'package:herlife/widgets/pcos_card.dart';
 
-/// Where she is in her cycle, with a gentle tip for each area.
+/// Where she is in her cycle, with one short tip for each area.
 /// Phases are estimates from logged dates, never a diagnosis.
 class _Phase {
   final String label;
@@ -21,44 +21,44 @@ class _Phase {
 const _pPeriod = _Phase(
   'Period days',
   Icons.water_drop_outlined,
-  'Gentle stretching or a slow walk can ease cramps. Rest is fine too.',
-  'Add iron-rich foods like lentils, chickpeas and leafy greens.',
-  'Warmth on your lower belly and an earlier night can help.',
+  'Gentle stretching or a slow walk can ease cramps.',
+  'Add iron-rich foods like lentils and leafy greens.',
+  'Warmth on your belly and an early night can help.',
 );
 const _pFollicular = _Phase(
   'Energy rising (estimated)',
   Icons.trending_up,
-  'Energy often picks up now. A good time for strength work or something new.',
-  'Protein and colourful vegetables keep energy steady.',
-  'A short walk outside is a nice way to reset your mind.',
+  'Energy often rises now. Good for strength work.',
+  'Protein and colourful veg keep energy steady.',
+  'A short walk outside can reset your mind.',
 );
 const _pMid = _Phase(
   'Mid-cycle (estimated)',
   Icons.wb_sunny_outlined,
-  'Steady cardio like brisk walking or cycling often feels good now.',
-  'Stay hydrated and include fibre-rich foods.',
-  'Try a 3-minute breathing break between tasks.',
+  'Brisk walking or cycling often feels good now.',
+  'Drink water and add fibre-rich foods.',
+  'Try a 3-minute breathing break.',
 );
 const _pLuteal = _Phase(
   'Winding down (estimated)',
   Icons.nights_stay_outlined,
-  'Restorative yoga or a gentle walk can feel better as energy dips.',
-  'Magnesium-rich foods like banana, pumpkin seeds and whole grains may ease PMS.',
-  'Wind down earlier and go easy on evening caffeine.',
+  'Restorative yoga or a gentle walk can help.',
+  'Banana, pumpkin seeds and whole grains may ease PMS.',
+  'Wind down early and go easy on evening caffeine.',
 );
 const _pLate = _Phase(
   'Past your usual length',
   Icons.schedule,
-  'Keep moving in whatever way feels comfortable.',
+  'Keep moving in whatever way feels good.',
   'Regular meals and plenty of water help.',
-  'Stress, sleep and travel can shift a cycle. That can happen.',
+  'Stress, sleep and travel can shift a cycle.',
 );
 const _pNone = _Phase(
   'Getting started',
   Icons.auto_awesome_outlined,
-  'Short walks and stretching are a gentle place to start.',
-  'A balanced plate with iron and calcium sources is a good base.',
-  'Try a short breathing exercise in the Wellness tab.',
+  'Short walks and stretching are a gentle start.',
+  'A balanced plate with iron and calcium is a good base.',
+  'Try a short breathing exercise in Wellness.',
 );
 
 class HomeTab extends StatefulWidget {
@@ -71,6 +71,7 @@ class HomeTab extends StatefulWidget {
 class _HomeTabState extends State<HomeTab> {
   HerData? d;
   bool _failed = false;
+  bool _factOpen = false;
 
   static const _short = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -188,7 +189,7 @@ class _HomeTabState extends State<HomeTab> {
         sub = 'In about $toNext days';
       } else if (toNext == 0) {
         headline = 'Next period around today';
-        sub = 'It can arrive a day or two either side';
+        sub = 'Could arrive any day now';
       } else {
         headline = 'Period may be a little late';
         sub = 'Predicted ${-toNext} days ago. That can happen.';
@@ -307,28 +308,55 @@ class _HomeTabState extends State<HomeTab> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          const Divider(height: 1),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.lightbulb_outline, color: kWine, size: 20),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  HealthFacts.forToday(d.stage, today),
-                  style: const TextStyle(fontSize: 13, height: 1.4),
-                ),
+          const SizedBox(height: 10),
+          // Daily fact is collapsed by default to keep the card short.
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _factOpen = !_factOpen),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  const Icon(Icons.lightbulb_outline, color: kWine, size: 18),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'Did you know?',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: kWine,
+                    ),
+                  ),
+                  Icon(
+                    _factOpen ? Icons.expand_less : Icons.expand_more,
+                    size: 18,
+                    color: kWine,
+                  ),
+                ],
               ),
-            ],
+            ),
+          ),
+          AnimatedCrossFade(
+            duration: const Duration(milliseconds: 200),
+            crossFadeState: _factOpen
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
+            firstChild: const SizedBox(width: double.infinity),
+            secondChild: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                HealthFacts.forToday(d.stage, today),
+                style: const TextStyle(fontSize: 13, height: 1.4),
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _quick(IconData icon, String label, VoidCallback onTap) {
+  Widget _quick(IconData icon, String label, VoidCallback onTap,
+      {bool done = false}) {
     return Expanded(
       child: _Card(
         onTap: onTap,
@@ -337,8 +365,8 @@ class _HomeTabState extends State<HomeTab> {
           children: [
             CircleAvatar(
               radius: 20,
-              backgroundColor: kBlush,
-              child: Icon(icon, color: kWine, size: 20),
+              backgroundColor: done ? kWine : kBlush,
+              child: Icon(icon, color: done ? Colors.white : kWine, size: 20),
             ),
             const SizedBox(height: 8),
             Text(
@@ -353,56 +381,32 @@ class _HomeTabState extends State<HomeTab> {
     );
   }
 
-  Widget _quickRow() => Row(
-        children: [
-          _quick(Icons.water_drop_outlined, 'Log period', _logPeriod),
-          const SizedBox(width: 10),
-          _quick(Icons.edit_calendar_outlined, 'Check-in', _checkIn),
-          const SizedBox(width: 10),
-          _quick(Icons.spa_outlined, 'Calm', () => TabNav.index.value = 2),
-          const SizedBox(width: 10),
-          _quick(Icons.calendar_month_outlined, 'Calendar',
-              () => TabNav.index.value = 1),
-        ],
-      );
-
-  Widget _checkInCard(HerData d) {
-    return _Card(
-      onTap: _checkIn,
-      child: Row(
-        children: [
-          const CircleAvatar(
-            radius: 22,
-            backgroundColor: kBlush,
-            child: Icon(Icons.mood_outlined, color: kWine),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  "Today's check-in",
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  d.mood ?? 'Not logged yet. Takes 10 seconds.',
-                  style: const TextStyle(color: Colors.black54),
-                ),
-              ],
-            ),
-          ),
-          const Icon(Icons.chevron_right, color: kWine),
-        ],
-      ),
+  /// The only check-in entry point on Home. Shows a tick once done.
+  Widget _quickRow(HerData d) {
+    // ASSUMPTION: d.mood is today's mood. If it is the latest mood ever,
+    // add a `checkedInToday` getter to HerData and use that instead.
+    final checkedIn = d.mood != null;
+    return Row(
+      children: [
+        _quick(Icons.water_drop_outlined, 'Log period', _logPeriod),
+        const SizedBox(width: 10),
+        _quick(
+          checkedIn ? Icons.check : Icons.edit_calendar_outlined,
+          'Check-in',
+          _checkIn,
+          done: checkedIn,
+        ),
+        const SizedBox(width: 10),
+        _quick(Icons.spa_outlined, 'Calm', () => TabNav.index.value = 2),
+      ],
     );
   }
 
-  /// This week, Monday to Sunday: period days, predicted range, today.
+  /// One card: this week (Monday to Sunday) plus a one-line pattern.
   Widget _week(HerData d) {
     final today = d.today;
-    final monday = DateTime(today.year, today.month, today.day - (today.weekday - 1));
+    final monday =
+        DateTime(today.year, today.month, today.day - (today.weekday - 1));
 
     final periodDays = <String>{};
     for (final s in d.periods) {
@@ -475,22 +479,25 @@ class _HomeTabState extends State<HomeTab> {
               SizedBox(width: 16),
               Icon(Icons.circle, size: 10, color: kBlush),
               SizedBox(width: 6),
-              Text('Predicted range', style: TextStyle(fontSize: 12)),
+              Text('Predicted', style: TextStyle(fontSize: 12)),
             ],
           ),
+          const SizedBox(height: 12),
+          const Divider(height: 1),
+          const SizedBox(height: 12),
+          _pattern(d),
         ],
       ),
     );
   }
 
-  Widget _insight(HerData d) {
+  Widget _pattern(HerData d) {
     final lengths = d.lengths;
     if (lengths.length < 3) {
       final left = 3 - lengths.length;
-      return _InsightCard(
-        title: 'Your pattern',
+      return _PatternBlock(
         text: 'Log $left more ${left == 1 ? 'cycle' : 'cycles'} to unlock '
-            'your pattern insights.',
+            'your pattern.',
         progress: lengths.length / 3,
         why: 'We need at least 3 cycles before calling anything a pattern. '
             'With fewer, the numbers can mislead.',
@@ -498,16 +505,12 @@ class _HomeTabState extends State<HomeTab> {
     }
     final lo = lengths.reduce((a, b) => a < b ? a : b);
     final hi = lengths.reduce((a, b) => a > b ? a : b);
-    final spread = hi - lo;
-    final text = spread <= 7
-        ? 'Your last ${lengths.length} cycles ranged from $lo to $hi days. '
-            'That is fairly consistent.'
-        : 'Your cycles ranged from $lo to $hi days. They vary quite a bit, '
-            'and logging a few more will help us see your pattern.';
-    return _InsightCard(
-      title: 'Your pattern',
+    final text = (hi - lo) <= 7
+        ? 'Cycles of $lo to $hi days. Fairly consistent.'
+        : 'Cycles of $lo to $hi days. They vary quite a bit.';
+    return _PatternBlock(
       text: text,
-      why: 'This comes only from the period dates you logged. It is not a '
+      why: 'Based only on the period dates you logged. Awareness only, not a '
           'diagnosis. If something worries you, talk to a doctor.',
     );
   }
@@ -516,52 +519,17 @@ class _HomeTabState extends State<HomeTab> {
     return _Card(
       onTap: _openAsk,
       color: kBlush,
-      child: Row(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: const Row(
         children: [
-          const CircleAvatar(
-            radius: 22,
-            backgroundColor: Colors.white,
-            child: Icon(Icons.favorite_border, color: kWine),
+          Icon(Icons.favorite_border, color: kWine),
+          SizedBox(width: 12),
+          Expanded(
+            child: Text('Feeling off?',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
           ),
-          const SizedBox(width: 14),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Feeling off?',
-                    style:
-                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                SizedBox(height: 3),
-                Text('Tell us what is going on. Information, not a diagnosis.',
-                    style: TextStyle(fontSize: 13, color: Colors.black54)),
-              ],
-            ),
-          ),
-          const Icon(Icons.chevron_right, color: kWine),
+          Icon(Icons.chevron_right, color: kWine),
         ],
-      ),
-    );
-  }
-
-  Widget _stat(String label, String value) {
-    return Expanded(
-      child: _Card(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label,
-                style: const TextStyle(fontSize: 12, color: Colors.black54)),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  fontSize: 16, fontWeight: FontWeight.bold, color: kWine),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -575,51 +543,25 @@ class _HomeTabState extends State<HomeTab> {
     return [
       _hero(d, cycle, periodDay, phase),
       gap,
-      _quickRow(),
-      gap,
-      _checkInCard(d),
+      _quickRow(d),
       gap,
       _week(d),
       gap,
-      _TipCard(phase: phase, onAsk: _openAsk),
-      gap,
-      _insight(d),
+      _TipCard(phase: phase),
       gap,
       const PcosCard(),
       _feelingOff(),
-      if (d.last != null) ...[
-        gap,
-        Row(
-          children: [
-            _stat('Last period', _day(d.last!)),
-            const SizedBox(width: 10),
-            _stat('Cycles', '${d.lengths.length}'),
-            const SizedBox(width: 10),
-            _stat('Average',
-                d.lengths.isEmpty ? '--' : '${d.avg.round()} d'),
-          ],
-        ),
-      ],
-      const SizedBox(height: 18),
-      const Center(
-        child: Text(
-          'Every entry helps your predictions get better.\n'
-          'Awareness only, not a diagnosis.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, color: Colors.black45, height: 1.4),
-        ),
-      ),
     ];
   }
 
   List<Widget> _loading() => const [
-        _Pulse(height: 190),
-        SizedBox(height: 14),
-        _Pulse(height: 90),
+        _Pulse(height: 170),
         SizedBox(height: 14),
         _Pulse(height: 80),
         SizedBox(height: 14),
-        _Pulse(height: 130),
+        _Pulse(height: 170),
+        SizedBox(height: 14),
+        _Pulse(height: 110),
       ];
 
   List<Widget> _error() => [
@@ -658,7 +600,9 @@ class _HomeTabState extends State<HomeTab> {
           onRefresh: _load,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 110),
+            // The nav bar already sits below the list, so only a small
+            // bottom gap is needed (was 110, which left empty space).
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
             children: [
               const HerLifeHeader(),
               const SizedBox(height: 16),
@@ -720,11 +664,10 @@ class _Card extends StatelessWidget {
   }
 }
 
-/// Today's tip with Move / Eat / Calm switcher and an Ask button.
+/// Today's tip with a Move / Eat / Calm switcher.
 class _TipCard extends StatefulWidget {
   final _Phase phase;
-  final VoidCallback onAsk;
-  const _TipCard({required this.phase, required this.onAsk});
+  const _TipCard({required this.phase});
 
   @override
   State<_TipCard> createState() => _TipCardState();
@@ -804,103 +747,93 @@ class _TipCardState extends State<_TipCard> {
               style: const TextStyle(fontSize: 14, height: 1.4),
             ),
           ),
-          const SizedBox(height: 12),
-          TextButton.icon(
-            onPressed: widget.onAsk,
-            icon: const Icon(Icons.chat_bubble_outline, size: 18),
-            label: const Text('Ask about this'),
-            style: TextButton.styleFrom(
-              foregroundColor: kWine,
-              backgroundColor: kBlush,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20)),
-            ),
-          ),
         ],
       ),
     );
   }
 }
 
-/// One insight with an optional progress bar and a "Why am I seeing this?" panel.
-class _InsightCard extends StatefulWidget {
-  final String title;
+/// One-line pattern with an optional progress bar and a
+/// "Why am I seeing this?" panel. Lives inside the week card.
+class _PatternBlock extends StatefulWidget {
   final String text;
   final String why;
   final double? progress;
-  const _InsightCard({
-    required this.title,
+  const _PatternBlock({
     required this.text,
     required this.why,
     this.progress,
   });
 
   @override
-  State<_InsightCard> createState() => _InsightCardState();
+  State<_PatternBlock> createState() => _PatternBlockState();
 }
 
-class _InsightCardState extends State<_InsightCard> {
+class _PatternBlockState extends State<_PatternBlock> {
   bool _open = false;
 
   @override
   Widget build(BuildContext context) {
-    return _Card(
-      onTap: () => setState(() => _open = !_open),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.insights_outlined, color: kWine),
-              const SizedBox(width: 8),
-              Text(widget.title,
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(widget.text, style: const TextStyle(fontSize: 14, height: 1.4)),
-          if (widget.progress != null) ...[
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: LinearProgressIndicator(
-                value: widget.progress,
-                minHeight: 8,
-                backgroundColor: kBlush,
-                color: kWine,
-              ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.insights_outlined, color: kWine, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(widget.text,
+                  style: const TextStyle(fontSize: 14, height: 1.4)),
             ),
           ],
+        ),
+        if (widget.progress != null) ...[
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Text(
-                'Why am I seeing this?',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: kWine.withValues(alpha: 0.9),
-                ),
-              ),
-              Icon(_open ? Icons.expand_less : Icons.expand_more,
-                  size: 18, color: kWine),
-            ],
-          ),
-          AnimatedCrossFade(
-            duration: const Duration(milliseconds: 200),
-            crossFadeState:
-                _open ? CrossFadeState.showSecond : CrossFadeState.showFirst,
-            firstChild: const SizedBox(width: double.infinity),
-            secondChild: Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(widget.why,
-                  style: const TextStyle(fontSize: 12.5, color: Colors.black54)),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: LinearProgressIndicator(
+              value: widget.progress,
+              minHeight: 8,
+              backgroundColor: kBlush,
+              color: kWine,
             ),
           ),
         ],
-      ),
+        const SizedBox(height: 6),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _open = !_open),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Text(
+                  'Why am I seeing this?',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: kWine.withValues(alpha: 0.9),
+                  ),
+                ),
+                Icon(_open ? Icons.expand_less : Icons.expand_more,
+                    size: 18, color: kWine),
+              ],
+            ),
+          ),
+        ),
+        AnimatedCrossFade(
+          duration: const Duration(milliseconds: 200),
+          crossFadeState:
+              _open ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+          firstChild: const SizedBox(width: double.infinity),
+          secondChild: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(widget.why,
+                style: const TextStyle(fontSize: 12.5, color: Colors.black54)),
+          ),
+        ),
+      ],
     );
   }
 }
