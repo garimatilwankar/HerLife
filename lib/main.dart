@@ -275,40 +275,58 @@ class _MainNavigationState extends State<MainNavigation> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(index: currentIndex, children: screens),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: currentIndex,
-        onDestinationSelected: (i) => TabNav.index.value = i,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.track_changes_outlined),
-            selectedIcon: Icon(Icons.track_changes),
-            label: 'Track',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.self_improvement_outlined),
-            selectedIcon: Icon(Icons.self_improvement),
-            label: 'Wellness',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.menu_book_outlined),
-            selectedIcon: Icon(Icons.menu_book),
-            label: 'Learn',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
-            label: 'Settings',
-          ),
-        ],
+      bottomNavigationBar: NavigationBarTheme(
+        data: NavigationBarThemeData(
+          height: 68,
+          labelTextStyle: WidgetStateProperty.resolveWith((states) {
+            final on = states.contains(WidgetState.selected);
+            return TextStyle(
+              fontSize: 11,
+              fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+              color: on ? kWine : Colors.black54,
+            );
+          }),
+        ),
+        child: NavigationBar(
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          selectedIndex: currentIndex,
+          onDestinationSelected: (i) => TabNav.index.value = i,
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home),
+              label: 'Home',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.track_changes_outlined),
+              selectedIcon: Icon(Icons.track_changes),
+              label: 'Track',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.self_improvement_outlined),
+              selectedIcon: Icon(Icons.self_improvement),
+              label: 'Wellness',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.menu_book_outlined),
+              selectedIcon: Icon(Icons.menu_book),
+              label: 'Learn',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.settings_outlined),
+              selectedIcon: Icon(Icons.settings),
+              label: 'Settings',
+            ),
+          ],
+        ),
       ),
     );
   }
 }
+
+// PASTE THIS OVER the existing `class CheckInScreen` and `_CheckInScreenState`
+// in lib/main.dart. It uses only imports main.dart already has
+// (material, SharedPreferences, TrackingService, kBg, kBlush, kWine).
 
 class CheckInScreen extends StatefulWidget {
   const CheckInScreen({super.key});
@@ -319,67 +337,238 @@ class CheckInScreen extends StatefulWidget {
 
 class _CheckInScreenState extends State<CheckInScreen> {
   String? mood;
+  int? energy; // 1 (low) to 5 (high), optional
   final Set<String> symptoms = {};
+  final TextEditingController _note = TextEditingController();
+  bool _saving = false;
 
-  final moods = ['Great', 'Good', 'Okay', 'Low', 'Not well'];
+  // The mood words must stay exactly as they are: the backend, Home and
+  // Track all read them.
+  static const _moods = [
+    ['😄', 'Great'],
+    ['🙂', 'Good'],
+    ['😐', 'Okay'],
+    ['😕', 'Low'],
+    ['😣', 'Not well'],
+  ];
 
-  final symptomOptions = [
+  static const _symptomOptions = [
     'Cramps',
     'Headache',
     'Fatigue',
     'Bloating',
     'Stress',
+    'Back pain',
+    'Nausea',
+    'Cravings',
+    'Acne',
+    'Breast tenderness',
+    'Poor sleep',
+    'Low mood',
   ];
 
   @override
   void initState() {
     super.initState();
-    _loadCheckInData();
+    _loadMood();
   }
 
-  Future<void> _loadCheckInData() async {
-    final checkins = await TrackingService.getCheckins();
-    final backendSymptoms = await TrackingService.getSymptoms();
-    final prefs = await SharedPreferences.getInstance();
-
-    final savedMood = checkins.isNotEmpty ? checkins.first.mood : prefs.getString('checkin_mood');
-    final loadedSymptoms = backendSymptoms.map((s) => s.name).toSet();
-
-    if (!mounted) return;
-
-    setState(() {
-      mood = savedMood;
-      symptoms.clear();
-      symptoms.addAll(loadedSymptoms);
-    });
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
   }
 
-  Future<void> _saveCheckIn() async {
-    if (mood == null) return;
+  /// Pre-selects the last saved mood. Symptoms are NOT pre-loaded any more:
+  /// the old code ticked every symptom ever logged and then saved them all
+  /// again, creating duplicates.
+  Future<void> _loadMood() async {
+    try {
+      final checkins = await TrackingService.getCheckins();
+      final prefs = await SharedPreferences.getInstance();
+      final savedMood = checkins.isNotEmpty
+          ? checkins.first.mood
+          : prefs.getString('checkin_mood');
+      if (!mounted) return;
+      setState(() => mood = savedMood);
+    } catch (_) {
+      // Not being able to pre-fill is fine. She can still check in.
+    }
+  }
+
+  Future<void> _save() async {
+    if (mood == null || _saving) return;
+    setState(() => _saving = true);
 
     final now = DateTime.now();
+    final note = _note.text.trim();
 
-    await TrackingService.createCheckin(
-      now,
-      mood!,
-      notes: symptoms.isNotEmpty ? symptoms.join(', ') : null,
-    );
+    try {
+      // TrackingService never throws: it returns null when a call fails,
+      // so the results must be checked or a failed save looks like success.
+      final saved = await TrackingService.createCheckin(
+        now,
+        mood!,
+        energy: energy,
+        notes: note.isEmpty ? null : note,
+      );
+      final results = await Future.wait(
+        symptoms.map((s) => TrackingService.createSymptom(now, s)),
+      );
+      if (saved == null || results.any((r) => r == null)) {
+        throw Exception('save failed');
+      }
 
-    for (final symptom in symptoms) {
-      await TrackingService.createSymptom(now, symptom);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('checkin_mood', mood!);
+      await prefs.setStringList('checkin_symptoms', symptoms.toList());
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Check-in saved')),
+      );
+      Navigator.pop(context);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Couldn't save. Please try again.")),
+      );
     }
+  }
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('checkin_mood', mood!);
-    await prefs.setStringList('checkin_symptoms', symptoms.toList());
+  Widget _label(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Text(
+          text,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+      );
 
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Check-in saved successfully!')),
+  Widget _moodRow() {
+    return Row(
+      children: [
+        for (var i = 0; i < _moods.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(child: _moodTile(_moods[i][0], _moods[i][1])),
+        ],
+      ],
     );
+  }
 
-    Navigator.pop(context);
+  Widget _moodTile(String emoji, String label) {
+    final selected = mood == label;
+    return GestureDetector(
+      onTap: () => setState(() => mood = label),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: BoxDecoration(
+          color: selected ? kBlush : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected ? kWine : const Color(0xFFF1D6DA),
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          children: [
+            Text(emoji, style: const TextStyle(fontSize: 26)),
+            const SizedBox(height: 6),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                  color: selected ? kWine : Colors.black87,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 1 to 5. Tap the selected number again to clear it.
+  Widget _energyRow() {
+    return Column(
+      children: [
+        Row(
+          children: List.generate(5, (i) {
+            final v = i + 1;
+            final on = energy == v;
+            return Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(left: i == 0 ? 0 : 8),
+                child: GestureDetector(
+                  onTap: () => setState(() => energy = on ? null : v),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    height: 44,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: on ? kWine : Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: on ? kWine : const Color(0xFFF1D6DA),
+                      ),
+                    ),
+                    child: Text(
+                      '$v',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: on ? Colors.white : Colors.black87,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
+        const SizedBox(height: 6),
+        const Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Low', style: TextStyle(fontSize: 11, color: Colors.black54)),
+            Text('High', style: TextStyle(fontSize: 11, color: Colors.black54)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _symptomChips() {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: _symptomOptions.map((s) {
+        final on = symptoms.contains(s);
+        return FilterChip(
+          label: Text(s),
+          selected: on,
+          showCheckmark: false,
+          backgroundColor: Colors.white,
+          selectedColor: kWine,
+          side: BorderSide(color: on ? kWine : const Color(0xFFF1D6DA)),
+          labelStyle: TextStyle(
+            fontSize: 13,
+            color: on ? Colors.white : Colors.black87,
+          ),
+          onSelected: (v) => setState(() {
+            if (v) {
+              symptoms.add(s);
+            } else {
+              symptoms.remove(s);
+            }
+          }),
+        );
+      }).toList(),
+    );
   }
 
   @override
@@ -389,76 +578,88 @@ class _CheckInScreenState extends State<CheckInScreen> {
       appBar: AppBar(
         backgroundColor: kBg,
         elevation: 0,
-        title: const Text('Daily Check-in', style: TextStyle(color: kWine, fontWeight: FontWeight.bold)),
+        title: const Text(
+          'Check-in',
+          style: TextStyle(color: kWine, fontWeight: FontWeight.bold),
+        ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+      body: SafeArea(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'How are you feeling today?',
-              style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: kWine),
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'Mood',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              children: moods.map((item) {
-                final selected = mood == item;
-                return ChoiceChip(
-                  label: Text(item),
-                  selected: selected,
-                  selectedColor: kWine,
-                  labelStyle: TextStyle(color: selected ? Colors.white : Colors.black87),
-                  onSelected: (_) {
-                    setState(() {
-                      mood = item;
-                    });
-                  },
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 28),
-            const Text(
-              'Symptoms',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            ...symptomOptions.map(
-              (symptom) => CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                activeColor: kWine,
-                title: Text(symptom),
-                value: symptoms.contains(symptom),
-                onChanged: (value) {
-                  setState(() {
-                    if (value == true) {
-                      symptoms.add(symptom);
-                    } else {
-                      symptoms.remove(symptom);
-                    }
-                  });
-                },
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _label('Mood'),
+                    _moodRow(),
+                    const SizedBox(height: 24),
+                    _label('Energy'),
+                    _energyRow(),
+                    const SizedBox(height: 24),
+                    _label('Symptoms'),
+                    _symptomChips(),
+                    const SizedBox(height: 24),
+                    _label('Note'),
+                    TextField(
+                      controller: _note,
+                      maxLength: 140,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        hintText: 'Anything else? (optional)',
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFF1D6DA)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFF1D6DA)),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: const BorderSide(color: kWine),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: kWine,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
+            // The save button stays put while the form scrolls.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: kWine,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
                   ),
+                  onPressed: (mood == null || _saving) ? null : _save,
+                  child: _saving
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text(
+                          'Save',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.bold),
+                        ),
                 ),
-                onPressed: mood == null ? null : _saveCheckIn,
-                child: const Text('Save Check-in', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ),
             ),
           ],
